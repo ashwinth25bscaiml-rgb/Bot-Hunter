@@ -11,7 +11,36 @@
     <canvas id="game-canvas"></canvas>
     <div id="hud-overlay">
       <h1 class="game-title">BOT HUNTER</h1>
-      <p class="game-subtitle">SYSTEM READY // AWAITING PROTOCOL</p>
+      <p class="game-subtitle">CLICK A PROCESS CARD TO INSPECT</p>
+    </div>
+
+    <div id="inspector-panel" class="hidden" aria-live="polite">
+      <div class="inspector-header">
+        <span id="insp-pid">PID: ----</span>
+        <span id="insp-name">Select a process</span>
+      </div>
+      <div class="inspector-stats">
+        <div>CPU: <strong id="insp-cpu">--%</strong></div>
+        <div>MEM: <strong id="insp-mem">-- MB</strong></div>
+        <div>NET: <strong id="insp-net">--</strong></div>
+        <div>STS: <strong id="insp-sts">--</strong></div>
+      </div>
+      <div class="inspector-actions">
+        <button id="btn-scan" class="action-btn btn-scan" type="button">
+          SCAN PROCESS
+        </button>
+        <button id="btn-identify-bot" class="action-btn btn-bot" type="button">
+          IDENTIFY BOT
+        </button>
+        <button id="btn-mark-safe" class="action-btn btn-safe" type="button">
+          MARK SAFE
+        </button>
+      </div>
+      <div id="scan-bar-wrap" class="scan-bar-wrap hidden">
+        <div id="scan-bar-fill" class="scan-bar-fill"></div>
+      </div>
+      <div id="scan-results" class="scan-results"></div>
+      <div id="insp-feedback" class="inspector-feedback"></div>
     </div>
   </div>
 

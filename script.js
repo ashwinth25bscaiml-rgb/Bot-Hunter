@@ -108,6 +108,25 @@ const MALICIOUS_PROCESS_SAMPLES = [
 ];
 
 let processes = [];
+let selectedProcess = null;
+let hoveredProcess = null;
+let correctCount = 0;
+let totalChecked = 0;
+
+const inspectorPanel = document.getElementById("inspector-panel");
+const inspPid = document.getElementById("insp-pid");
+const inspName = document.getElementById("insp-name");
+const inspCpu = document.getElementById("insp-cpu");
+const inspMem = document.getElementById("insp-mem");
+const inspNet = document.getElementById("insp-net");
+const inspSts = document.getElementById("insp-sts");
+const inspFeedback = document.getElementById("insp-feedback");
+const btnScan = document.getElementById("btn-scan");
+const btnIdentifyBot = document.getElementById("btn-identify-bot");
+const btnMarkSafe = document.getElementById("btn-mark-safe");
+const scanBarWrap = document.getElementById("scan-bar-wrap");
+const scanBarFill = document.getElementById("scan-bar-fill");
+const scanResults = document.getElementById("scan-results");
 
 function generateProcesses() {
   const pool = [...NORMAL_PROCESS_SAMPLES, ...MALICIOUS_PROCESS_SAMPLES];
@@ -124,10 +143,167 @@ function generateProcesses() {
     w: 224,
     h: 112,
     phase: index * 1.15,
+    classified: false,
+    userGuess: null,
+    isCorrect: null,
+    scanned: false,
+    scanning: false,
+    scanProgress: 0,
   }));
 
+  selectedProcess = null;
+  correctCount = 0;
+  totalChecked = 0;
+  inspectorPanel.classList.add("hidden");
   layoutProcessCards();
 }
+
+function getProcessAt(mx, my) {
+  return processes.find(
+    (p) => mx >= p.x && mx <= p.x + p.w && my >= p.y && my <= p.y + p.h
+  );
+}
+
+function getNetworkValue(netStr) {
+  return parseFloat(netStr) || 0;
+}
+
+function formatScanClues(proc) {
+  const netVal = getNetworkValue(proc.network);
+  const clues = [];
+
+  if (proc.cpu >= 60) {
+    clues.push(`<span class="anomaly">▲ High CPU (${proc.cpu}%)</span>`);
+  } else {
+    clues.push(`<span class="nominal">● CPU nominal (${proc.cpu}%)</span>`);
+  }
+
+  if (proc.memory >= 400) {
+    clues.push(`<span class="anomaly">▲ Elevated MEM (${proc.memory}MB)</span>`);
+  } else {
+    clues.push(`<span class="nominal">● MEM nominal (${proc.memory}MB)</span>`);
+  }
+
+  if (netVal >= 10) {
+    clues.push(`<span class="anomaly">▲ Traffic burst (${proc.network})</span>`);
+  } else {
+    clues.push(`<span class="nominal">● NET nominal (${proc.network})</span>`);
+  }
+
+  return `SCAN COMPLETE:<br>${clues.join(" | ")}`;
+}
+
+function openInspector(proc) {
+  selectedProcess = proc;
+  inspPid.textContent = `PID: ${proc.pid}`;
+  inspName.textContent = proc.name;
+  inspCpu.textContent = `${proc.cpu}%`;
+  inspMem.textContent = `${proc.memory} MB`;
+  inspNet.textContent = proc.network;
+  inspSts.textContent = proc.status;
+
+  if (proc.scanning) {
+    btnScan.disabled = true;
+    scanBarWrap.classList.remove("hidden");
+    scanBarFill.style.width = `${Math.round(proc.scanProgress * 100)}%`;
+    scanResults.textContent = "SCANNING PROCESS TELEMETRY...";
+  } else if (proc.scanned) {
+    btnScan.disabled = true;
+    scanBarWrap.classList.add("hidden");
+    scanResults.innerHTML = formatScanClues(proc);
+  } else {
+    btnScan.disabled = false;
+    scanBarWrap.classList.add("hidden");
+    scanBarFill.style.width = "0%";
+    scanResults.textContent = "Run scan to inspect for unusual activity.";
+  }
+
+  if (proc.classified) {
+    btnIdentifyBot.disabled = true;
+    btnMarkSafe.disabled = true;
+    inspFeedback.className = `inspector-feedback ${proc.isCorrect ? "correct" : "incorrect"}`;
+    inspFeedback.textContent = proc.isCorrect
+      ? `CORRECT // VERIFIED AS ${proc.category.toUpperCase()}`
+      : `INCORRECT // ACTUAL: ${proc.category.toUpperCase()}`;
+  } else {
+    btnIdentifyBot.disabled = false;
+    btnMarkSafe.disabled = false;
+    inspFeedback.className = "inspector-feedback";
+    inspFeedback.textContent = "AWAITING ANALYST CLASSIFICATION...";
+  }
+
+  inspectorPanel.classList.remove("hidden");
+}
+
+function startScan() {
+  if (!selectedProcess || selectedProcess.scanned || selectedProcess.scanning) return;
+  const target = selectedProcess;
+  target.scanning = true;
+  target.scanProgress = 0;
+  btnScan.disabled = true;
+  scanBarWrap.classList.remove("hidden");
+  scanResults.textContent = "SCANNING PROCESS TELEMETRY...";
+
+  const duration = 900;
+  const start = performance.now();
+
+  function step(now) {
+    const progress = Math.min((now - start) / duration, 1);
+    target.scanProgress = progress;
+
+    if (selectedProcess === target) {
+      scanBarFill.style.width = `${Math.round(progress * 100)}%`;
+    }
+
+    if (progress < 1) {
+      requestAnimationFrame(step);
+    } else {
+      target.scanning = false;
+      target.scanned = true;
+      if (selectedProcess === target) {
+        openInspector(target);
+      }
+    }
+  }
+
+  requestAnimationFrame(step);
+}
+
+btnScan.addEventListener("click", startScan);
+
+function classifySelected(choice) {
+  if (!selectedProcess || selectedProcess.classified) return;
+
+  selectedProcess.classified = true;
+  selectedProcess.userGuess = choice;
+  selectedProcess.isCorrect = selectedProcess.category === choice;
+
+  totalChecked += 1;
+  if (selectedProcess.isCorrect) correctCount += 1;
+
+  openInspector(selectedProcess);
+}
+
+canvas.addEventListener("mousemove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  hoveredProcess = getProcessAt(mx, my) || null;
+  canvas.style.cursor = hoveredProcess ? "pointer" : "default";
+});
+
+canvas.addEventListener("click", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const hit = getProcessAt(mx, my);
+  if (hit) {
+    openInspector(hit);
+  }
+});
+
+btnIdentifyBot.addEventListener("click", () => classifySelected("malicious"));
+btnMarkSafe.addEventListener("click", () => classifySelected("normal"));
 
 function layoutProcessCards() {
   if (!processes.length) return;
@@ -621,30 +797,50 @@ function drawProcessCards(t) {
 
   for (const proc of processes) {
     const isMalicious = proc.category === "malicious";
+    const isSelected = proc === selectedProcess;
+    const isHovered = proc === hoveredProcess;
 
     // Subtle visual cues without revealing category text
     const pulse = Math.sin(t * (isMalicious ? 7.5 : 2.2) + proc.phase) * 0.5 + 0.5;
     const jitterX =
-      isMalicious && Math.sin(t * 13 + proc.phase) > 0.92
+      isMalicious && !proc.classified && Math.sin(t * 13 + proc.phase) > 0.92
         ? (Math.random() - 0.5) * 3
         : 0;
     const x = proc.x + jitterX;
     const y = proc.y;
 
-    const borderColor = isMalicious
+    let borderColor = isMalicious
       ? `rgba(255, 165, 60, ${0.45 + pulse * 0.4})`
       : `rgba(0, 212, 255, ${0.4 + pulse * 0.3})`;
+    if (proc.classified) {
+      borderColor = proc.isCorrect ? COLORS.neonGreen : "#ff5c6c";
+    } else if (isSelected) {
+      borderColor = "#ffffff";
+    }
+
     const accentColor = isMalicious ? "#ffaa44" : COLORS.neonGreen;
 
     // Card background
-    ctx.fillStyle = "rgba(4, 14, 30, 0.82)";
+    ctx.fillStyle = isSelected
+      ? "rgba(8, 28, 52, 0.94)"
+      : isHovered
+        ? "rgba(6, 20, 40, 0.88)"
+        : "rgba(4, 14, 30, 0.82)";
     ctx.fillRect(x, y, proc.w, proc.h);
 
     // Card glowing border
     ctx.strokeStyle = borderColor;
-    ctx.lineWidth = isMalicious ? 1.8 : 1.3;
-    ctx.shadowColor = isMalicious ? "#ffaa44" : COLORS.neonBlue;
-    ctx.shadowBlur = isMalicious ? 10 + pulse * 6 : 6;
+    ctx.lineWidth = isSelected || proc.classified ? 2.4 : isHovered ? 2 : 1.5;
+    ctx.shadowColor = proc.classified
+      ? proc.isCorrect
+        ? COLORS.neonGreen
+        : "#ff5c6c"
+      : isSelected
+        ? COLORS.neonBlue
+        : isMalicious
+          ? "#ffaa44"
+          : COLORS.neonBlue;
+    ctx.shadowBlur = isSelected || isHovered ? 16 : isMalicious ? 10 + pulse * 6 : 6;
     ctx.strokeRect(x, y, proc.w, proc.h);
     ctx.shadowBlur = 0;
 
@@ -684,6 +880,28 @@ function drawProcessCards(t) {
     // Status
     ctx.fillStyle = accentColor;
     ctx.fillText(`STS: ${proc.status}`, x + 10, y + 101);
+
+    // Active scanning laser sweep on card
+    if (proc.scanning) {
+      const sy = y + proc.scanProgress * proc.h;
+      ctx.fillStyle = "rgba(0, 212, 255, 0.16)";
+      ctx.fillRect(x, y, proc.w, proc.scanProgress * proc.h);
+      ctx.strokeStyle = COLORS.neonGreen;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, sy);
+      ctx.lineTo(x + proc.w, sy);
+      ctx.stroke();
+    } else if (proc.scanned && !proc.classified) {
+      ctx.fillStyle = COLORS.neonBlue;
+      ctx.fillText("SCANNED", x + proc.w - 58, y + 101);
+    }
+
+    // Result badge after player classifies this card
+    if (proc.classified) {
+      ctx.fillStyle = proc.isCorrect ? COLORS.neonGreen : "#ff5c6c";
+      ctx.fillText(proc.isCorrect ? "✓ OK" : "✗ ERR", x + proc.w - 48, y + 101);
+    }
   }
 
   ctx.restore();

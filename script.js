@@ -555,6 +555,58 @@ function startScan() {
 
 btnScan.addEventListener("click", startScan);
 
+const missionModal = document.getElementById("mission-modal");
+const missionTitle = document.getElementById("mission-title");
+const missionBody = document.getElementById("mission-body");
+const btnRetryLevel = document.getElementById("btn-retry-level");
+const btnNextLevel = document.getElementById("btn-next-level");
+
+btnRetryLevel.addEventListener("click", () => {
+  playTone(520, 0.08);
+  missionModal.classList.add("hidden");
+  generateProcesses();
+});
+
+btnNextLevel.addEventListener("click", () => {
+  playTone(720, 0.12, "triangle");
+  missionModal.classList.add("hidden");
+  currentLevel = 2;
+  player.levelTheme = 2;
+  generateProcesses();
+});
+
+function checkMissionComplete() {
+  if (totalChecked < processes.length) return;
+
+  const accuracy =
+    totalChecked === 0 ? 0 : Math.round((correctCount / totalChecked) * 100);
+  const passed = accuracy >= 70;
+
+  if (passed) {
+    missionTitle.textContent =
+      currentLevel === 1 ? "MISSION COMPLETED" : "LEVEL 2 COMPLETE";
+    missionTitle.style.color = "var(--neon-green)";
+    btnNextLevel.classList.toggle("hidden", currentLevel >= 2);
+    playTone(880, 0.18, "triangle");
+  } else {
+    missionTitle.textContent = "MISSION FAILED";
+    missionTitle.style.color = "#ff5c6c";
+    btnNextLevel.classList.add("hidden");
+    playTone(180, 0.25, "sawtooth");
+  }
+
+  missionBody.innerHTML = `
+    <p>Level: <strong>LEVEL ${currentLevel}</strong></p>
+    <p>Final Score: <strong>${score}</strong></p>
+    <p>Correct Identifications: <strong>${correctCount}</strong></p>
+    <p>Incorrect Identifications: <strong>${incorrectCount}</strong></p>
+    <p>Final Accuracy: <strong>${accuracy}%</strong> (Required: <strong>70%</strong>)</p>
+  `;
+
+  inspectorPanel.classList.add("hidden");
+  missionModal.classList.remove("hidden");
+}
+
 function classifySelected(choice) {
   if (!selectedProcess || selectedProcess.classified) return;
 
@@ -589,6 +641,9 @@ function classifySelected(choice) {
     if (selectedProcess.category === "malicious") tutorialDidBot = true;
   }
   openInspector(selectedProcess);
+  if (totalChecked >= processes.length) {
+    setTimeout(checkMissionComplete, 550);
+  }
 }
 
 canvas.addEventListener("mousemove", (e) => {

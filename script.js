@@ -110,8 +110,142 @@ const MALICIOUS_PROCESS_SAMPLES = [
 let processes = [];
 let selectedProcess = null;
 let hoveredProcess = null;
+let gameStarted = false;
+let soundEnabled = true;
+
+const mainMenu = document.getElementById("main-menu");
+const hudOverlay = document.getElementById("hud-overlay");
+const btnPlay = document.getElementById("btn-play");
+const btnHowToPlay = document.getElementById("btn-how-to-play");
+const btnSettings = document.getElementById("btn-settings");
+const btnSoundToggle = document.getElementById("btn-sound-toggle");
+const levelButtons = document.querySelectorAll(".level-btn");
+const menuModal = document.getElementById("menu-modal");
+const modalTitle = document.getElementById("modal-title");
+const modalBody = document.getElementById("modal-body");
+const btnCloseModal = document.getElementById("btn-close-modal");
+
+function playTone(freq, duration = 0.08, type = "sine") {
+  if (!soundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ac = new AudioCtx();
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.06, ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start();
+    osc.stop(ac.currentTime + duration);
+  } catch {
+    // Audio blocked or unsupported
+  }
+}
+
+function updateSoundLabel() {
+  btnSoundToggle.textContent = `SOUND: ${soundEnabled ? "ON" : "OFF"}`;
+}
+
+levelButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    levelButtons.forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentLevel = Number(btn.dataset.level) || 1;
+    player.levelTheme = currentLevel;
+    playTone(520, 0.07);
+  });
+});
+
+btnSoundToggle.addEventListener("click", () => {
+  soundEnabled = !soundEnabled;
+  updateSoundLabel();
+  if (soundEnabled) playTone(660, 0.08);
+});
+
+btnHowToPlay.addEventListener("click", () => {
+  playTone(480, 0.07);
+  modalTitle.textContent = "HOW TO PLAY";
+  modalBody.innerHTML = `
+    <p>• Click any computer process card to inspect its telemetry.</p>
+    <p>• Press <strong>SCAN PROCESS</strong> to run rule-based checks for high CPU, memory spikes, network bursts, unknown names, and abnormal status.</p>
+    <p>• Decide using <strong>IDENTIFY BOT</strong> (+100) or <strong>MARK SAFE</strong> (+50).</p>
+    <p>• Incorrect classifications deduct <strong>-50</strong> points. Consecutive correct answers build combo bonuses!</p>
+  `;
+  menuModal.classList.remove("hidden");
+});
+
+btnSettings.addEventListener("click", () => {
+  playTone(480, 0.07);
+  modalTitle.textContent = "SETTINGS";
+  modalBody.innerHTML = `
+    <p>• Selected Level: <strong>LEVEL ${currentLevel}</strong></p>
+    <p>• Sound Effects: <strong>${soundEnabled ? "ENABLED" : "MUTED"}</strong></p>
+    <p>• Use the main menu buttons to switch levels or toggle sound effects anytime before launching.</p>
+  `;
+  menuModal.classList.remove("hidden");
+});
+
+btnCloseModal.addEventListener("click", () => {
+  playTone(360, 0.06);
+  menuModal.classList.add("hidden");
+});
+
+btnPlay.addEventListener("click", () => {
+  playTone(720, 0.12, "triangle");
+  gameStarted = true;
+  mainMenu.classList.add("hidden");
+  hudOverlay.classList.remove("hidden");
+  generateProcesses();
+});
+
+let currentLevel = 1;
+let score = 0;
 let correctCount = 0;
+let incorrectCount = 0;
+let comboCount = 0;
 let totalChecked = 0;
+let missionSeconds = 0;
+let lastTimerSecond = -1;
+
+const scoreVal = document.getElementById("score-val");
+const levelVal = document.getElementById("level-val");
+const remainingVal = document.getElementById("remaining-val");
+const correctVal = document.getElementById("correct-val");
+const incorrectVal = document.getElementById("incorrect-val");
+const accuracyVal = document.getElementById("accuracy-val");
+const timerVal = document.getElementById("timer-val");
+const comboVal = document.getElementById("combo-val");
+const progressVal = document.getElementById("progress-val");
+const progressFill = document.getElementById("progress-fill");
+
+function formatTime(secs) {
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function updateScoreUI() {
+  const total = processes.length;
+  const remaining = Math.max(0, total - totalChecked);
+  const accuracy =
+    totalChecked === 0 ? 100 : Math.round((correctCount / totalChecked) * 100);
+  const progressPct = total === 0 ? 0 : Math.round((totalChecked / total) * 100);
+
+  scoreVal.textContent = String(score);
+  levelVal.textContent = String(currentLevel);
+  remainingVal.textContent = String(remaining);
+  correctVal.textContent = String(correctCount);
+  incorrectVal.textContent = String(incorrectCount);
+  accuracyVal.textContent = `${accuracy}%`;
+  comboVal.textContent = `${comboCount}x`;
+  progressVal.textContent = `${totalChecked} / ${total}`;
+  progressFill.style.width = `${progressPct}%`;
+  timerVal.textContent = formatTime(missionSeconds);
+}
 
 const inspectorPanel = document.getElementById("inspector-panel");
 const inspPid = document.getElementById("insp-pid");
@@ -202,8 +336,14 @@ function generateProcesses() {
   });
 
   selectedProcess = null;
+  score = 0;
   correctCount = 0;
+  incorrectCount = 0;
+  comboCount = 0;
   totalChecked = 0;
+  missionSeconds = 0;
+  lastTimerSecond = -1;
+  updateScoreUI();
   inspectorPanel.classList.add("hidden");
   layoutProcessCards();
 }
@@ -258,9 +398,13 @@ function openInspector(proc) {
     btnIdentifyBot.disabled = true;
     btnMarkSafe.disabled = true;
     inspFeedback.className = `inspector-feedback ${proc.isCorrect ? "correct" : "incorrect"}`;
+    const deltaLabel =
+      proc.lastDelta != null
+        ? ` (${proc.lastDelta >= 0 ? `+${proc.lastDelta}` : proc.lastDelta} PTS${proc.comboBonus > 0 ? ` // COMBO +${proc.comboBonus}` : ""})`
+        : "";
     inspFeedback.textContent = proc.isCorrect
-      ? `CORRECT // VERIFIED AS ${proc.category.toUpperCase()}`
-      : `INCORRECT // ACTUAL: ${proc.category.toUpperCase()}`;
+      ? `CORRECT${deltaLabel} // ${proc.category.toUpperCase()}`
+      : `INCORRECT${deltaLabel} // ACTUAL: ${proc.category.toUpperCase()}`;
   } else {
     btnIdentifyBot.disabled = false;
     btnMarkSafe.disabled = false;
@@ -315,8 +459,27 @@ function classifySelected(choice) {
   selectedProcess.isCorrect = selectedProcess.category === choice;
 
   totalChecked += 1;
-  if (selectedProcess.isCorrect) correctCount += 1;
 
+  if (selectedProcess.isCorrect) {
+    correctCount += 1;
+    comboCount += 1;
+    const basePoints = selectedProcess.category === "malicious" ? 100 : 50;
+    const comboBonus = comboCount >= 2 ? (comboCount - 1) * 25 : 0;
+    const delta = basePoints + comboBonus;
+    score += delta;
+    selectedProcess.lastDelta = delta;
+    selectedProcess.comboBonus = comboBonus;
+    playTone(780, 0.12, "triangle");
+  } else {
+    incorrectCount += 1;
+    comboCount = 0;
+    score -= 50;
+    selectedProcess.lastDelta = -50;
+    selectedProcess.comboBonus = 0;
+    playTone(210, 0.18, "sawtooth");
+  }
+
+  updateScoreUI();
   openInspector(selectedProcess);
 }
 
@@ -966,12 +1129,23 @@ function animate(now) {
   lastTime = now;
   time += dt;
 
+  if (gameStarted && processes.length > 0 && totalChecked < processes.length) {
+    missionSeconds += dt;
+    const wholeSec = Math.floor(missionSeconds);
+    if (wholeSec !== lastTimerSecond) {
+      lastTimerSecond = wholeSec;
+      timerVal.textContent = formatTime(wholeSec);
+    }
+  }
+
   drawBackground();
   drawGrid();
   drawBinaryNumbers(dt);
   drawParticles(dt);
   drawScanningEffects(dt);
-  drawProcessCards(time);
+  if (gameStarted) {
+    drawProcessCards(time);
+  }
   drawAnalyst(player, time);
   drawDashboardElements(dt);
   drawGlowingBorders();

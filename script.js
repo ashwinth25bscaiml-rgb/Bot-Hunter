@@ -202,6 +202,9 @@ btnPlay.addEventListener("click", () => {
   generateProcesses();
 });
 
+const LEVEL2_TIME_LIMIT = 90;
+const MIN_ACCURACY = 70;
+const MAX_INCORRECT = 3;
 let currentLevel = 1;
 let score = 0;
 let correctCount = 0;
@@ -210,6 +213,7 @@ let comboCount = 0;
 let totalChecked = 0;
 let missionSeconds = 0;
 let lastTimerSecond = -1;
+let gameOverTriggered = false;
 
 const scoreVal = document.getElementById("score-val");
 const levelVal = document.getElementById("level-val");
@@ -517,8 +521,10 @@ function generateProcesses() {
   incorrectCount = 0;
   comboCount = 0;
   totalChecked = 0;
-  missionSeconds = 0;
+  missionSeconds = currentLevel === 2 ? LEVEL2_TIME_LIMIT : 0;
   lastTimerSecond = -1;
+  gameOverTriggered = false;
+  timerVal.style.color = "";
   updateScoreUI();
   updateTutorial();
   initBlockers();
@@ -732,12 +738,24 @@ const missionModal = document.getElementById("mission-modal");
 const missionTitle = document.getElementById("mission-title");
 const missionBody = document.getElementById("mission-body");
 const btnRetryLevel = document.getElementById("btn-retry-level");
+const btnMainMenu = document.getElementById("btn-main-menu");
 const btnNextLevel = document.getElementById("btn-next-level");
 
 btnRetryLevel.addEventListener("click", () => {
   playTone(520, 0.08);
   missionModal.classList.add("hidden");
   generateProcesses();
+});
+
+btnMainMenu.addEventListener("click", () => {
+  playTone(420, 0.08);
+  gameStarted = false;
+  gameOverTriggered = false;
+  missionModal.classList.add("hidden");
+  inspectorPanel.classList.add("hidden");
+  hudOverlay.classList.add("hidden");
+  mainMenu.classList.remove("hidden");
+  clearTutorialHighlights();
 });
 
 btnNextLevel.addEventListener("click", () => {
@@ -748,12 +766,52 @@ btnNextLevel.addEventListener("click", () => {
   generateProcesses();
 });
 
-function checkMissionComplete() {
-  if (totalChecked < processes.length) return;
+function triggerGameOver(reason = "TIME EXPIRED") {
+  if (gameOverTriggered) return;
+  gameOverTriggered = true;
 
   const accuracy =
     totalChecked === 0 ? 0 : Math.round((correctCount / totalChecked) * 100);
-  const passed = accuracy >= 70;
+  const remaining = Math.max(0, processes.length - totalChecked);
+
+  missionTitle.textContent = `GAME OVER // ${reason}`;
+  missionTitle.style.color = "#ff5c6c";
+  btnNextLevel.classList.add("hidden");
+  playTone(160, 0.35, "sawtooth");
+
+  missionBody.innerHTML = `
+    <p>Level: <strong>LEVEL ${currentLevel}</strong></p>
+    <p>Reason: <strong>${reason}</strong></p>
+    <p>Final Score: <strong>${score}</strong></p>
+    <p>Processes Remaining: <strong>${remaining}</strong></p>
+    <p>Correct / Incorrect: <strong>${correctCount} / ${incorrectCount}</strong></p>
+    <p>Accuracy: <strong>${accuracy}%</strong> (Required: <strong>${MIN_ACCURACY}%</strong>)</p>
+  `;
+
+  inspectorPanel.classList.add("hidden");
+  missionModal.classList.remove("hidden");
+}
+
+function checkMissionComplete() {
+  if (gameOverTriggered || totalChecked < processes.length) return;
+
+  const accuracy =
+    totalChecked === 0 ? 0 : Math.round((correctCount / totalChecked) * 100);
+  const totalBots = processes.filter((p) => p.category === "malicious").length;
+  const botsCaught = processes.filter(
+    (p) => p.category === "malicious" && p.isCorrect
+  ).length;
+  const requiredBots = Math.max(1, totalBots - 1);
+  const inTime = currentLevel === 1 || missionSeconds > 0;
+  const passed =
+    accuracy >= MIN_ACCURACY && botsCaught >= requiredBots && inTime;
+  let timeBonus = 0;
+
+  if (passed && currentLevel === 2) {
+    timeBonus = Math.max(0, Math.floor(missionSeconds)) * 5;
+    score += timeBonus;
+    updateScoreUI();
+  }
 
   if (passed) {
     missionTitle.textContent =
@@ -768,12 +826,27 @@ function checkMissionComplete() {
     playTone(180, 0.25, "sawtooth");
   }
 
+  const bonusLine =
+    timeBonus > 0
+      ? `<p>Speed Bonus: <strong>+${timeBonus} PTS</strong> (${Math.floor(missionSeconds)}s left)</p>`
+      : "";
+  const failReason = !passed
+    ? `<p>Status: <strong>${
+        accuracy < MIN_ACCURACY
+          ? `Accuracy below ${MIN_ACCURACY}%`
+          : `Missed too many malicious bots (${botsCaught}/${requiredBots} required)`
+      }</strong></p>`
+    : "";
+
   missionBody.innerHTML = `
     <p>Level: <strong>LEVEL ${currentLevel}</strong></p>
+    ${failReason}
     <p>Final Score: <strong>${score}</strong></p>
+    ${bonusLine}
+    <p>Bots Identified: <strong>${botsCaught} / ${totalBots}</strong> (Min: <strong>${requiredBots}</strong>)</p>
     <p>Correct Identifications: <strong>${correctCount}</strong></p>
-    <p>Incorrect Identifications: <strong>${incorrectCount}</strong></p>
-    <p>Final Accuracy: <strong>${accuracy}%</strong> (Required: <strong>70%</strong>)</p>
+    <p>Incorrect Identifications: <strong>${incorrectCount}</strong> (Max: <strong>${MAX_INCORRECT - 1}</strong>)</p>
+    <p>Final Accuracy: <strong>${accuracy}%</strong> (Required: <strong>${MIN_ACCURACY}%</strong>)</p>
   `;
 
   inspectorPanel.classList.add("hidden");
@@ -814,7 +887,9 @@ function classifySelected(choice) {
     if (selectedProcess.category === "malicious") tutorialDidBot = true;
   }
   openInspector(selectedProcess);
-  if (totalChecked >= processes.length) {
+  if (incorrectCount >= MAX_INCORRECT) {
+    setTimeout(() => triggerGameOver("TOO MANY INCORRECT"), 450);
+  } else if (totalChecked >= processes.length) {
     setTimeout(checkMissionComplete, 550);
   }
 }
@@ -1476,12 +1551,27 @@ function animate(now) {
   lastTime = now;
   time += dt;
 
-  if (gameStarted && currentLevel !== 1 && processes.length > 0 && totalChecked < processes.length) {
-    missionSeconds += dt;
-    const wholeSec = Math.floor(missionSeconds);
+  if (
+    gameStarted &&
+    !gameOverTriggered &&
+    currentLevel === 2 &&
+    processes.length > 0 &&
+    totalChecked < processes.length
+  ) {
+    missionSeconds = Math.max(0, missionSeconds - dt);
+    const wholeSec = Math.ceil(missionSeconds);
     if (wholeSec !== lastTimerSecond) {
       lastTimerSecond = wholeSec;
       timerVal.textContent = formatTime(wholeSec);
+      if (wholeSec <= 10) {
+        timerVal.style.color = "#ff5c6c";
+        playTone(620, 0.04, "square");
+      } else if (wholeSec <= 20) {
+        timerVal.style.color = "#ffaa44";
+      }
+    }
+    if (missionSeconds <= 0) {
+      triggerGameOver();
     }
   }
 

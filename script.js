@@ -29,6 +29,120 @@ const player = {
   levelTheme: 1, // Reusable across Level 1 & Level 2 with consistent design
 };
 
+const NORMAL_PROCESS_SAMPLES = [
+  {
+    pid: "1024",
+    name: "sys_kernel.exe",
+    cpu: 8,
+    memory: 142,
+    network: "0.4 MB/s",
+    status: "RUNNING",
+    category: "normal",
+  },
+  {
+    pid: "2048",
+    name: "net_monitor.svc",
+    cpu: 14,
+    memory: 96,
+    network: "1.2 MB/s",
+    status: "ACTIVE",
+    category: "normal",
+  },
+  {
+    pid: "3112",
+    name: "ui_renderer.dll",
+    cpu: 22,
+    memory: 280,
+    network: "0.1 MB/s",
+    status: "STABLE",
+    category: "normal",
+  },
+  {
+    pid: "4096",
+    name: "backup_sync.srv",
+    cpu: 11,
+    memory: 184,
+    network: "2.3 MB/s",
+    status: "IDLE",
+    category: "normal",
+  },
+];
+
+const MALICIOUS_PROCESS_SAMPLES = [
+  {
+    pid: "6609",
+    name: "svch0st_upd.exe",
+    cpu: 87,
+    memory: 612,
+    network: "18.4 MB/s",
+    status: "SPIKING",
+    category: "malicious",
+  },
+  {
+    pid: "7421",
+    name: "crypt_miner.tmp",
+    cpu: 94,
+    memory: 740,
+    network: "12.9 MB/s",
+    status: "ELEVATED",
+    category: "malicious",
+  },
+  {
+    pid: "8813",
+    name: "data_relay_x.bin",
+    cpu: 68,
+    memory: 430,
+    network: "24.7 MB/s",
+    status: "BURSTING",
+    category: "malicious",
+  },
+  {
+    pid: "9104",
+    name: "ghost_hook.sys",
+    cpu: 73,
+    memory: 505,
+    network: "15.1 MB/s",
+    status: "ERRATIC",
+    category: "malicious",
+  },
+];
+
+let processes = [];
+
+function generateProcesses() {
+  const pool = [...NORMAL_PROCESS_SAMPLES, ...MALICIOUS_PROCESS_SAMPLES];
+  // Shuffle so normal and malicious cards are mixed unpredictably
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+
+  processes = pool.slice(0, 6).map((item, index) => ({
+    ...item,
+    x: 0,
+    y: 0,
+    w: 224,
+    h: 112,
+    phase: index * 1.15,
+  }));
+
+  layoutProcessCards();
+}
+
+function layoutProcessCards() {
+  if (!processes.length) return;
+  const sideMargin = 40;
+  const startY = Math.max(145, height * 0.22);
+  const gapY = Math.min(132, (height - startY - 96) / 3);
+
+  processes.forEach((proc, idx) => {
+    const col = idx % 2; // 0 = left side, 1 = right side
+    const row = Math.floor(idx / 2);
+    proc.x = col === 0 ? sideMargin : width - sideMargin - proc.w;
+    proc.y = startY + row * gapY;
+  });
+}
+
 function resizeCanvas() {
   width = canvas.width = window.innerWidth;
   height = canvas.height = window.innerHeight;
@@ -36,6 +150,7 @@ function resizeCanvas() {
   player.y = height * 0.6;
   initBinaryRain();
   initParticles();
+  layoutProcessCards();
 }
 
 function initBinaryRain() {
@@ -500,6 +615,87 @@ function drawAnalyst(entity, t) {
   ctx.restore();
 }
 
+function drawProcessCards(t) {
+  ctx.save();
+  ctx.font = '11px "Courier New", monospace';
+
+  for (const proc of processes) {
+    const isMalicious = proc.category === "malicious";
+
+    // Subtle visual cues without revealing category text
+    const pulse = Math.sin(t * (isMalicious ? 7.5 : 2.2) + proc.phase) * 0.5 + 0.5;
+    const jitterX =
+      isMalicious && Math.sin(t * 13 + proc.phase) > 0.92
+        ? (Math.random() - 0.5) * 3
+        : 0;
+    const x = proc.x + jitterX;
+    const y = proc.y;
+
+    const borderColor = isMalicious
+      ? `rgba(255, 165, 60, ${0.45 + pulse * 0.4})`
+      : `rgba(0, 212, 255, ${0.4 + pulse * 0.3})`;
+    const accentColor = isMalicious ? "#ffaa44" : COLORS.neonGreen;
+
+    // Card background
+    ctx.fillStyle = "rgba(4, 14, 30, 0.82)";
+    ctx.fillRect(x, y, proc.w, proc.h);
+
+    // Card glowing border
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = isMalicious ? 1.8 : 1.3;
+    ctx.shadowColor = isMalicious ? "#ffaa44" : COLORS.neonBlue;
+    ctx.shadowBlur = isMalicious ? 10 + pulse * 6 : 6;
+    ctx.strokeRect(x, y, proc.w, proc.h);
+    ctx.shadowBlur = 0;
+
+    // Header bar
+    ctx.fillStyle = isMalicious
+      ? "rgba(255, 165, 60, 0.14)"
+      : "rgba(0, 212, 255, 0.1)";
+    ctx.fillRect(x, y, proc.w, 24);
+
+    // PID & Process Name
+    ctx.fillStyle = accentColor;
+    ctx.fillText(`PID:${proc.pid}`, x + 10, y + 16);
+    ctx.fillStyle = "#e2f5ff";
+    ctx.fillText(proc.name, x + 76, y + 16);
+
+    // CPU usage bar
+    ctx.fillStyle = "rgba(180, 225, 255, 0.85)";
+    ctx.fillText(`CPU: ${proc.cpu}%`, x + 10, y + 43);
+    drawMiniBar(x + 88, y + 34, 122, 8, proc.cpu / 100, accentColor);
+
+    // Memory usage bar (scaled against 800 MB max)
+    ctx.fillStyle = "rgba(180, 225, 255, 0.85)";
+    ctx.fillText(`MEM: ${proc.memory}MB`, x + 10, y + 63);
+    drawMiniBar(
+      x + 88,
+      y + 54,
+      122,
+      8,
+      Math.min(proc.memory / 800, 1),
+      isMalicious ? "#ff7755" : COLORS.neonBlue
+    );
+
+    // Network activity
+    ctx.fillStyle = "rgba(0, 212, 255, 0.9)";
+    ctx.fillText(`NET: ${proc.network}`, x + 10, y + 83);
+
+    // Status
+    ctx.fillStyle = accentColor;
+    ctx.fillText(`STS: ${proc.status}`, x + 10, y + 101);
+  }
+
+  ctx.restore();
+}
+
+function drawMiniBar(x, y, w, h, ratio, color) {
+  ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, Math.max(2, w * ratio), h);
+}
+
 let lastTime = performance.now();
 
 function animate(now) {
@@ -512,6 +708,7 @@ function animate(now) {
   drawBinaryNumbers(dt);
   drawParticles(dt);
   drawScanningEffects(dt);
+  drawProcessCards(time);
   drawAnalyst(player, time);
   drawDashboardElements(dt);
   drawGlowingBorders();
@@ -521,4 +718,5 @@ function animate(now) {
 
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
+generateProcesses();
 requestAnimationFrame(animate);

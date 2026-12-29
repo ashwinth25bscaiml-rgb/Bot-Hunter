@@ -262,11 +262,90 @@ const scanBarWrap = document.getElementById("scan-bar-wrap");
 const scanBarFill = document.getElementById("scan-bar-fill");
 const scanResults = document.getElementById("scan-results");
 
+const LEVEL2_PROCESS_SAMPLES = [
+  {
+    pid: "5104",
+    name: "sys_update.svc",
+    cpu: 42,
+    memory: 340,
+    network: "6.4 MB/s",
+    status: "ACTIVE",
+    category: "normal",
+  },
+  {
+    pid: "5108",
+    name: "sys_updat3.svc",
+    cpu: 51,
+    memory: 420,
+    network: "11.2 MB/s",
+    status: "ACTIVE",
+    category: "malicious",
+  },
+  {
+    pid: "6210",
+    name: "auth_agent.exe",
+    cpu: 28,
+    memory: 260,
+    network: "3.1 MB/s",
+    status: "RUNNING",
+    category: "normal",
+  },
+  {
+    pid: "6219",
+    name: "auth_agnt.exe",
+    cpu: 63,
+    memory: 390,
+    network: "14.8 MB/s",
+    status: "ELEVATED",
+    category: "malicious",
+  },
+  {
+    pid: "7302",
+    name: "net_proxy.dll",
+    cpu: 35,
+    memory: 410,
+    network: "8.9 MB/s",
+    status: "STABLE",
+    category: "normal",
+  },
+  {
+    pid: "7309",
+    name: "net_pr0xy.dll",
+    cpu: 47,
+    memory: 465,
+    network: "16.5 MB/s",
+    status: "BURSTING",
+    category: "malicious",
+  },
+  {
+    pid: "8401",
+    name: "cloud_sync.srv",
+    cpu: 61,
+    memory: 310,
+    network: "9.2 MB/s",
+    status: "RUNNING",
+    category: "normal",
+  },
+  {
+    pid: "8407",
+    name: "cl0ud_sync.srv",
+    cpu: 58,
+    memory: 520,
+    network: "12.4 MB/s",
+    status: "ERRATIC",
+    category: "malicious",
+  },
+];
+
 const TRUSTED_PROCESS_NAMES = [
   "sys_kernel.exe",
   "net_monitor.svc",
   "ui_renderer.dll",
   "backup_sync.srv",
+  "sys_update.svc",
+  "auth_agent.exe",
+  "net_proxy.dll",
+  "cloud_sync.srv",
 ];
 
 const ABNORMAL_STATUSES = ["SPIKING", "ELEVATED", "BURSTING", "ERRATIC"];
@@ -401,8 +480,9 @@ function generateProcesses() {
     tutorialDidSafe = false;
     tutorialDidBot = false;
   } else {
-    selectedPool = [...NORMAL_PROCESS_SAMPLES, ...MALICIOUS_PROCESS_SAMPLES].slice(0, 6);
-    hudSubtitle.textContent = "LEVEL 2 // ACTIVE THREAT HUNT";
+    // Level 2: 8 harder cards with lookalike names & borderline telemetry
+    selectedPool = [...LEVEL2_PROCESS_SAMPLES];
+    hudSubtitle.textContent = "LEVEL 2 // ACTIVE THREAT HUNT — WATCH FOR LOOKALIKES";
     tutorialActive = false;
   }
 
@@ -441,14 +521,97 @@ function generateProcesses() {
   lastTimerSecond = -1;
   updateScoreUI();
   updateTutorial();
+  initBlockers();
   inspectorPanel.classList.add("hidden");
   layoutProcessCards();
 }
 
-function getProcessAt(mx, my) {
-  return processes.find(
-    (p) => mx >= p.x && mx <= p.x + p.w && my >= p.y && my <= p.y + p.h
+let blockers = [];
+
+function initBlockers() {
+  if (currentLevel !== 2) {
+    blockers = [];
+    return;
+  }
+  blockers = [
+    {
+      side: "left",
+      y: height * 0.25,
+      h: 72,
+      speed: 78,
+      dir: 1,
+    },
+    {
+      side: "right",
+      y: height * 0.6,
+      h: 72,
+      speed: 92,
+      dir: -1,
+    },
+  ];
+}
+
+function updateAndDrawBlockers(dt, t) {
+  if (currentLevel !== 2 || !blockers.length) return;
+
+  const sideMargin = 28;
+  const barrierW = 240;
+
+  ctx.save();
+  for (const b of blockers) {
+    b.y += b.speed * b.dir * dt;
+    if (b.y < 120) {
+      b.y = 120;
+      b.dir = 1;
+    } else if (b.y + b.h > height - 40) {
+      b.y = height - 40 - b.h;
+      b.dir = -1;
+    }
+
+    const bx = b.side === "left" ? sideMargin : width - sideMargin - barrierW;
+    b.x = bx;
+    b.w = barrierW;
+
+    // Translucent digital barrier with animated interference stripes
+    ctx.fillStyle = "rgba(0, 212, 255, 0.14)";
+    ctx.fillRect(bx, b.y, barrierW, b.h);
+
+    ctx.strokeStyle = "rgba(255, 92, 108, 0.65)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx, b.y, barrierW, b.h);
+
+    ctx.fillStyle = "rgba(255, 92, 108, 0.22)";
+    const stripeOffset = (t * 40) % 16;
+    for (let sx = stripeOffset; sx < barrierW; sx += 16) {
+      ctx.fillRect(bx + sx, b.y, 4, b.h);
+    }
+
+    ctx.font = '10px "Courier New", monospace';
+    ctx.fillStyle = "rgba(255, 170, 68, 0.9)";
+    ctx.fillText("SCAN INTERFERENCE", bx + 64, b.y + b.h / 2 + 3);
+  }
+  ctx.restore();
+}
+
+function isBlockedByBarrier(proc) {
+  if (currentLevel !== 2 || !blockers.length) return false;
+  const px = proc.renderX ?? proc.x;
+  const py = proc.renderY ?? proc.y;
+  return blockers.some(
+    (b) =>
+      px < b.x + b.w &&
+      px + proc.w > b.x &&
+      py < b.y + b.h &&
+      py + proc.h > b.y
   );
+}
+
+function getProcessAt(mx, my) {
+  return processes.find((p) => {
+    const px = p.renderX ?? p.x;
+    const py = p.renderY ?? p.y;
+    return mx >= px && mx <= px + p.w && my >= py && my <= py + p.h;
+  });
 }
 
 function getNetworkValue(netStr) {
@@ -518,6 +681,12 @@ function openInspector(proc) {
 
 function startScan() {
   if (!selectedProcess || selectedProcess.scanned || selectedProcess.scanning) return;
+  if (isBlockedByBarrier(selectedProcess)) {
+    scanResults.innerHTML =
+      '<span class="anomaly">▲ SIGNAL BLOCKED — Wait for the barrier to clear!</span>';
+    playTone(220, 0.12, "square");
+    return;
+  }
   const target = selectedProcess;
   target.scanning = true;
   target.scanProgress = 0;
@@ -669,13 +838,17 @@ btnMarkSafe.addEventListener("click", () => classifySelected("normal"));
 
 function layoutProcessCards() {
   if (!processes.length) return;
-  const sideMargin = 40;
-  const startY = Math.max(145, height * 0.22);
-  const gapY = Math.min(132, (height - startY - 96) / 3);
+  const sideMargin = 36;
+  const rows = Math.ceil(processes.length / 2);
+  const startY = Math.max(132, height * 0.19);
+  const availH = height - startY - 36;
+  const cardH = rows >= 4 ? 102 : 118;
+  const gapY = Math.min(cardH + 14, availH / rows);
 
   processes.forEach((proc, idx) => {
     const col = idx % 2; // 0 = left side, 1 = right side
     const row = Math.floor(idx / 2);
+    proc.h = cardH;
     proc.x = col === 0 ? sideMargin : width - sideMargin - proc.w;
     proc.y = startY + row * gapY;
   });
@@ -1168,8 +1341,15 @@ function drawProcessCards(t) {
       isMalicious && !proc.classified && Math.sin(t * 13 + proc.phase) > 0.92
         ? (Math.random() - 0.5) * 3
         : 0;
-    const x = proc.x + jitterX;
+    // Level 2 temporary gentle card movement (renderX keeps hit-testing accurate)
+    const driftX =
+      currentLevel === 2 && !proc.classified && proc.phase % 2 > 0.8
+        ? Math.sin(t * 1.4 + proc.phase) * 14
+        : 0;
+    const x = proc.x + jitterX + driftX;
     const y = proc.y;
+    proc.renderX = x;
+    proc.renderY = y;
 
     let borderColor = isMalicious
       ? `rgba(255, 165, 60, ${0.45 + pulse * 0.4})`
@@ -1308,6 +1488,7 @@ function animate(now) {
   drawScanningEffects(dt);
   if (gameStarted) {
     drawProcessCards(time);
+    updateAndDrawBlockers(dt, time);
   }
   drawAnalyst(player, time);
   drawDashboardElements(dt);

@@ -266,8 +266,8 @@ const LEVEL2_PROCESS_SAMPLES = [
   {
     pid: "5104",
     name: "sys_update.svc",
-    cpu: 42,
-    memory: 340,
+    cpu: 74, // High CPU but legitimate trusted updater
+    memory: 430,
     network: "6.4 MB/s",
     status: "ACTIVE",
     category: "normal",
@@ -275,9 +275,9 @@ const LEVEL2_PROCESS_SAMPLES = [
   {
     pid: "5108",
     name: "sys_updat3.svc",
-    cpu: 51,
-    memory: 420,
-    network: "11.2 MB/s",
+    cpu: 32, // Hidden low-CPU bot with lookalike name & traffic burst
+    memory: 290,
+    network: "14.2 MB/s",
     status: "ACTIVE",
     category: "malicious",
   },
@@ -294,7 +294,7 @@ const LEVEL2_PROCESS_SAMPLES = [
     pid: "6219",
     name: "auth_agnt.exe",
     cpu: 63,
-    memory: 390,
+    memory: 445,
     network: "14.8 MB/s",
     status: "ELEVATED",
     category: "malicious",
@@ -303,7 +303,7 @@ const LEVEL2_PROCESS_SAMPLES = [
     pid: "7302",
     name: "net_proxy.dll",
     cpu: 35,
-    memory: 410,
+    memory: 510, // High memory but trusted & stable
     network: "8.9 MB/s",
     status: "STABLE",
     category: "normal",
@@ -311,8 +311,8 @@ const LEVEL2_PROCESS_SAMPLES = [
   {
     pid: "7309",
     name: "net_pr0xy.dll",
-    cpu: 47,
-    memory: 465,
+    cpu: 41, // Stealthy bot: moderate CPU, high memory & bursty network
+    memory: 485,
     network: "16.5 MB/s",
     status: "BURSTING",
     category: "malicious",
@@ -320,8 +320,8 @@ const LEVEL2_PROCESS_SAMPLES = [
   {
     pid: "8401",
     name: "cloud_sync.srv",
-    cpu: 61,
-    memory: 310,
+    cpu: 68, // High CPU legitimate backup/sync
+    memory: 390,
     network: "9.2 MB/s",
     status: "RUNNING",
     category: "normal",
@@ -329,8 +329,8 @@ const LEVEL2_PROCESS_SAMPLES = [
   {
     pid: "8407",
     name: "cl0ud_sync.srv",
-    cpu: 58,
-    memory: 520,
+    cpu: 49,
+    memory: 540,
     network: "12.4 MB/s",
     status: "ERRATIC",
     category: "malicious",
@@ -626,7 +626,11 @@ function formatScanClues(proc) {
   const items = flags.map(
     (rule) => `<span class="anomaly">▲ ${rule.label}</span>`
   );
-  return `SCAN COMPLETE (${flags.length} rule${flags.length > 1 ? "s" : ""} flagged):<br>${items.join(" | ")}`;
+  const note =
+    currentLevel === 2
+      ? `<br><span class="nominal">NOTE: Cross-check name, network & status — high usage alone does not mean malicious.</span>`
+      : "";
+  return `SCAN COMPLETE (${flags.length} rule${flags.length > 1 ? "s" : ""} flagged):<br>${items.join(" | ")}${note}`;
 }
 
 function openInspector(proc) {

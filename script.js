@@ -22,9 +22,18 @@ let scanY = 0;
 let radarAngle = 0;
 let time = 0;
 
+const player = {
+  x: 0,
+  y: 0,
+  scale: 1,
+  levelTheme: 1, // Reusable across Level 1 & Level 2 with consistent design
+};
+
 function resizeCanvas() {
   width = canvas.width = window.innerWidth;
   height = canvas.height = window.innerHeight;
+  player.x = width * 0.5;
+  player.y = height * 0.6;
   initBinaryRain();
   initParticles();
 }
@@ -323,6 +332,174 @@ function drawGlowingBorders() {
   ctx.restore();
 }
 
+function drawAnalyst(entity, t) {
+  const bob = Math.sin(t * 2.8) * 5;
+  const breath = Math.sin(t * 2.8) * 1.5;
+  const glowPulse = 0.7 + Math.sin(t * 4) * 0.3;
+  const scanAngle = -0.15 + Math.sin(t * 1.9) * 0.22;
+
+  ctx.save();
+  ctx.translate(entity.x, entity.y + bob);
+  ctx.scale(entity.scale, entity.scale);
+
+  // Ground holo-platform ring
+  ctx.save();
+  ctx.translate(0, 74 - bob * 0.6);
+  ctx.scale(1, 0.32);
+  ctx.beginPath();
+  ctx.arc(0, 0, 56, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(0, 255, 156, ${0.45 * glowPulse})`;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = COLORS.neonGreen;
+  ctx.shadowBlur = 16;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 38, t * 1.2, t * 1.2 + Math.PI * 1.3);
+  ctx.strokeStyle = `rgba(0, 212, 255, ${0.75 * glowPulse})`;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = COLORS.neonBlue;
+  ctx.shadowBlur = 12;
+  ctx.stroke();
+  ctx.restore();
+
+  // Legs / boots
+  ctx.fillStyle = "#0b1a2e";
+  ctx.strokeStyle = COLORS.neonBlue;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = COLORS.neonBlue;
+  ctx.shadowBlur = 8;
+
+  // Left leg
+  ctx.beginPath();
+  ctx.roundRect(-20, 26, 15, 40, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Right leg
+  ctx.beginPath();
+  ctx.roundRect(5, 26, 15, 40, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Boots glow accents
+  ctx.fillStyle = COLORS.neonGreen;
+  ctx.fillRect(-20, 58, 15, 5);
+  ctx.fillRect(5, 58, 15, 5);
+
+  // Cyber coat / torso
+  ctx.fillStyle = "#091526";
+  ctx.strokeStyle = COLORS.neonGreen;
+  ctx.lineWidth = 2.2;
+  ctx.shadowColor = COLORS.neonGreen;
+  ctx.shadowBlur = 12 * glowPulse;
+  ctx.beginPath();
+  ctx.moveTo(-26, -18 - breath * 0.5);
+  ctx.lineTo(26, -18 - breath * 0.5);
+  ctx.lineTo(31, 32);
+  ctx.lineTo(-31, 32);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Chest core badge / energy strip
+  ctx.strokeStyle = COLORS.neonBlue;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -14);
+  ctx.lineTo(0, 22);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 7, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(0, 255, 156, ${0.85 * glowPulse})`;
+  ctx.shadowColor = COLORS.neonGreen;
+  ctx.shadowBlur = 16;
+  ctx.fill();
+
+  // Back shoulder arm (left)
+  ctx.fillStyle = "#0b1a2e";
+  ctx.strokeStyle = COLORS.neonBlue;
+  ctx.lineWidth = 2;
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.roundRect(-39, -12 - breath * 0.5, 14, 38, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Head / hood
+  ctx.fillStyle = "#071222";
+  ctx.strokeStyle = COLORS.neonBlue;
+  ctx.lineWidth = 2.2;
+  ctx.shadowColor = COLORS.neonBlue;
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.arc(0, -40 - breath * 0.6, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Futuristic AR visor
+  ctx.fillStyle = `rgba(0, 255, 156, ${0.9 * glowPulse})`;
+  ctx.shadowColor = COLORS.neonGreen;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.roundRect(-14, -46 - breath * 0.6, 28, 9, 4);
+  ctx.fill();
+
+  // Visor scan highlight
+  const highlightX = -10 + ((t * 28) % 16);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
+  ctx.fillRect(highlightX, -45 - breath * 0.6, 4, 7);
+
+  // Right arm holding digital scanner device
+  ctx.save();
+  ctx.translate(28, -4 - breath * 0.5);
+  ctx.rotate(scanAngle);
+
+  // Arm
+  ctx.fillStyle = "#0b1a2e";
+  ctx.strokeStyle = COLORS.neonBlue;
+  ctx.lineWidth = 2;
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.roundRect(-4, -6, 30, 12, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Digital scanner device
+  ctx.fillStyle = "#06182c";
+  ctx.strokeStyle = COLORS.neonGreen;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = COLORS.neonGreen;
+  ctx.shadowBlur = 14;
+  ctx.beginPath();
+  ctx.roundRect(22, -13, 22, 26, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Scanner screen
+  ctx.fillStyle = COLORS.neonBlue;
+  ctx.fillRect(26, -8, 12, 10);
+
+  // Scanner beam cone
+  const beamGrad = ctx.createLinearGradient(44, 0, 155, 0);
+  beamGrad.addColorStop(0, `rgba(0, 255, 156, ${0.42 * glowPulse})`);
+  beamGrad.addColorStop(0.5, `rgba(0, 212, 255, ${0.18 * glowPulse})`);
+  beamGrad.addColorStop(1, "rgba(0, 212, 255, 0)");
+
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  ctx.moveTo(44, -6);
+  ctx.lineTo(155, -42);
+  ctx.lineTo(155, 42);
+  ctx.lineTo(44, 6);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+  ctx.restore();
+}
+
 let lastTime = performance.now();
 
 function animate(now) {
@@ -335,6 +512,7 @@ function animate(now) {
   drawBinaryNumbers(dt);
   drawParticles(dt);
   drawScanningEffects(dt);
+  drawAnalyst(player, time);
   drawDashboardElements(dt);
   drawGlowingBorders();
 

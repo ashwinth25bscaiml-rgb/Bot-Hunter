@@ -128,6 +128,52 @@ const scanBarWrap = document.getElementById("scan-bar-wrap");
 const scanBarFill = document.getElementById("scan-bar-fill");
 const scanResults = document.getElementById("scan-results");
 
+const TRUSTED_PROCESS_NAMES = [
+  "sys_kernel.exe",
+  "net_monitor.svc",
+  "ui_renderer.dll",
+  "backup_sync.srv",
+];
+
+const ABNORMAL_STATUSES = ["SPIKING", "ELEVATED", "BURSTING", "ERRATIC"];
+
+const DETECTION_RULES = [
+  {
+    id: "HIGH_CPU",
+    tag: "CPU!",
+    label: "Unusually high CPU usage",
+    check: (proc) => proc.cpu >= 60,
+  },
+  {
+    id: "SUSP_MEM",
+    tag: "MEM!",
+    label: "Suspicious memory consumption",
+    check: (proc) => proc.memory >= 400,
+  },
+  {
+    id: "UNEXP_NET",
+    tag: "NET!",
+    label: "Unexpected network activity",
+    check: (proc) => getNetworkValue(proc.network) >= 10,
+  },
+  {
+    id: "UNKNOWN_NAME",
+    tag: "UNK!",
+    label: "Unknown process name",
+    check: (proc) => !TRUSTED_PROCESS_NAMES.includes(proc.name),
+  },
+  {
+    id: "ABNORMAL_BEHAVIOR",
+    tag: "BEH!",
+    label: "Abnormal process behavior",
+    check: (proc) => ABNORMAL_STATUSES.includes(proc.status),
+  },
+];
+
+function evaluateProcessRules(proc) {
+  return DETECTION_RULES.filter((rule) => rule.check(proc));
+}
+
 function generateProcesses() {
   const pool = [...NORMAL_PROCESS_SAMPLES, ...MALICIOUS_PROCESS_SAMPLES];
   // Shuffle so normal and malicious cards are mixed unpredictably
@@ -136,20 +182,24 @@ function generateProcesses() {
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
 
-  processes = pool.slice(0, 6).map((item, index) => ({
-    ...item,
-    x: 0,
-    y: 0,
-    w: 224,
-    h: 112,
-    phase: index * 1.15,
-    classified: false,
-    userGuess: null,
-    isCorrect: null,
-    scanned: false,
-    scanning: false,
-    scanProgress: 0,
-  }));
+  processes = pool.slice(0, 6).map((item, index) => {
+    const proc = {
+      ...item,
+      x: 0,
+      y: 0,
+      w: 224,
+      h: 118,
+      phase: index * 1.15,
+      classified: false,
+      userGuess: null,
+      isCorrect: null,
+      scanned: false,
+      scanning: false,
+      scanProgress: 0,
+    };
+    proc.flags = evaluateProcessRules(proc);
+    return proc;
+  });
 
   selectedProcess = null;
   correctCount = 0;
@@ -169,28 +219,14 @@ function getNetworkValue(netStr) {
 }
 
 function formatScanClues(proc) {
-  const netVal = getNetworkValue(proc.network);
-  const clues = [];
-
-  if (proc.cpu >= 60) {
-    clues.push(`<span class="anomaly">▲ High CPU (${proc.cpu}%)</span>`);
-  } else {
-    clues.push(`<span class="nominal">● CPU nominal (${proc.cpu}%)</span>`);
+  const flags = proc.flags || [];
+  if (flags.length === 0) {
+    return `SCAN COMPLETE:<br><span class="nominal">● No detection rules triggered.</span>`;
   }
-
-  if (proc.memory >= 400) {
-    clues.push(`<span class="anomaly">▲ Elevated MEM (${proc.memory}MB)</span>`);
-  } else {
-    clues.push(`<span class="nominal">● MEM nominal (${proc.memory}MB)</span>`);
-  }
-
-  if (netVal >= 10) {
-    clues.push(`<span class="anomaly">▲ Traffic burst (${proc.network})</span>`);
-  } else {
-    clues.push(`<span class="nominal">● NET nominal (${proc.network})</span>`);
-  }
-
-  return `SCAN COMPLETE:<br>${clues.join(" | ")}`;
+  const items = flags.map(
+    (rule) => `<span class="anomaly">▲ ${rule.label}</span>`
+  );
+  return `SCAN COMPLETE (${flags.length} rule${flags.length > 1 ? "s" : ""} flagged):<br>${items.join(" | ")}`;
 }
 
 function openInspector(proc) {
@@ -880,6 +916,15 @@ function drawProcessCards(t) {
     // Status
     ctx.fillStyle = accentColor;
     ctx.fillText(`STS: ${proc.status}`, x + 10, y + 101);
+
+    // Rule-based suspicious indicator tags (clues only, no auto-classification)
+    if (proc.flags && proc.flags.length > 0 && !proc.classified) {
+      const tagText = `▲ ${proc.flags.map((f) => f.tag).slice(0, 3).join(" ")}`;
+      ctx.fillStyle = "#ffaa44";
+      ctx.font = '10px "Courier New", monospace';
+      ctx.fillText(tagText, x + 10, y + 114);
+      ctx.font = '11px "Courier New", monospace';
+    }
 
     // Active scanning laser sweep on card
     if (proc.scanning) {

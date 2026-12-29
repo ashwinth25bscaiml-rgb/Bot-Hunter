@@ -146,8 +146,77 @@ function playTone(freq, duration = 0.08, type = "sine") {
   }
 }
 
+let bgmInterval = null;
+let fxParticles = [];
+
+function startBgMusic() {
+  if (bgmInterval || !soundEnabled) return;
+  const notes = [110, 130.81, 146.83, 130.81];
+  let step = 0;
+  bgmInterval = setInterval(() => {
+    if (!soundEnabled || !gameStarted) return;
+    playTone(notes[step % notes.length], 0.28, "sine");
+    step += 1;
+  }, 650);
+}
+
+function stopBgMusic() {
+  if (bgmInterval) {
+    clearInterval(bgmInterval);
+    bgmInterval = null;
+  }
+}
+
+function spawnBurst(x, y, color) {
+  for (let i = 0; i < 16; i++) {
+    const angle = (Math.PI * 2 * i) / 16 + Math.random() * 0.2;
+    const speed = 60 + Math.random() * 110;
+    fxParticles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.65,
+      color,
+    });
+  }
+}
+
+function updateAndDrawFxParticles(dt) {
+  ctx.save();
+  for (let i = fxParticles.length - 1; i >= 0; i--) {
+    const p = fxParticles[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      fxParticles.splice(i, 1);
+      continue;
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    ctx.globalAlpha = Math.max(0, p.life / 0.65);
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function triggerCyberAlert() {
+  const container = document.getElementById("game-container");
+  if (!container) return;
+  container.classList.remove("cyber-alert");
+  void container.offsetWidth;
+  container.classList.add("cyber-alert");
+  setTimeout(() => container.classList.remove("cyber-alert"), 320);
+}
+
 function updateSoundLabel() {
   btnSoundToggle.textContent = `SOUND: ${soundEnabled ? "ON" : "OFF"}`;
+  if (soundEnabled && gameStarted) startBgMusic();
+  else stopBgMusic();
 }
 
 levelButtons.forEach((btn) => {
@@ -199,6 +268,7 @@ btnPlay.addEventListener("click", () => {
   gameStarted = true;
   mainMenu.classList.add("hidden");
   hudOverlay.classList.remove("hidden");
+  startBgMusic();
   generateProcesses();
 });
 
@@ -700,6 +770,7 @@ function startScan() {
   const target = selectedProcess;
   target.scanning = true;
   target.scanProgress = 0;
+  playTone(540, 0.14, "sine");
   btnScan.disabled = true;
   scanBarWrap.classList.remove("hidden");
   scanResults.textContent = "SCANNING PROCESS TELEMETRY...";
@@ -862,6 +933,14 @@ function classifySelected(choice) {
 
   totalChecked += 1;
 
+  const fxColor =
+    selectedProcess.category === "malicious" ? "#ff5c6c" : COLORS.neonGreen;
+  spawnBurst(
+    (selectedProcess.renderX ?? selectedProcess.x) + selectedProcess.w / 2,
+    (selectedProcess.renderY ?? selectedProcess.y) + selectedProcess.h / 2,
+    fxColor
+  );
+
   if (selectedProcess.isCorrect) {
     correctCount += 1;
     comboCount += 1;
@@ -879,6 +958,7 @@ function classifySelected(choice) {
     selectedProcess.lastDelta = -50;
     selectedProcess.comboBonus = 0;
     playTone(210, 0.18, "sawtooth");
+    triggerCyberAlert();
   }
 
   updateScoreUI();
@@ -1434,7 +1514,7 @@ function drawProcessCards(t) {
       ? `rgba(255, 165, 60, ${0.45 + pulse * 0.4})`
       : `rgba(0, 212, 255, ${0.4 + pulse * 0.3})`;
     if (proc.classified) {
-      borderColor = proc.isCorrect ? COLORS.neonGreen : "#ff5c6c";
+      borderColor = proc.category === "malicious" ? "#ff5c6c" : COLORS.neonGreen;
     } else if (isSelected) {
       borderColor = "#ffffff";
     }
@@ -1583,6 +1663,7 @@ function animate(now) {
   if (gameStarted) {
     drawProcessCards(time);
     updateAndDrawBlockers(dt, time);
+    updateAndDrawFxParticles(dt);
   }
   drawAnalyst(player, time);
   drawDashboardElements(dt);

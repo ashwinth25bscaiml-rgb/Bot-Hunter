@@ -244,7 +244,7 @@ function updateScoreUI() {
   comboVal.textContent = `${comboCount}x`;
   progressVal.textContent = `${totalChecked} / ${total}`;
   progressFill.style.width = `${progressPct}%`;
-  timerVal.textContent = formatTime(missionSeconds);
+  timerVal.textContent = currentLevel === 1 ? "NO LIMIT" : formatTime(missionSeconds);
 }
 
 const inspectorPanel = document.getElementById("inspector-panel");
@@ -308,15 +308,111 @@ function evaluateProcessRules(proc) {
   return DETECTION_RULES.filter((rule) => rule.check(proc));
 }
 
-function generateProcesses() {
-  const pool = [...NORMAL_PROCESS_SAMPLES, ...MALICIOUS_PROCESS_SAMPLES];
-  // Shuffle so normal and malicious cards are mixed unpredictably
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
+const tutorialBanner = document.getElementById("tutorial-banner");
+const tutorialStepTag = document.getElementById("tutorial-step-tag");
+const tutorialText = document.getElementById("tutorial-text");
+
+let tutorialActive = false;
+let tutorialDidInspect = false;
+let tutorialDidScan = false;
+let tutorialDidSafe = false;
+let tutorialDidBot = false;
+
+function clearTutorialHighlights() {
+  btnScan.classList.remove("tutorial-highlight");
+  btnMarkSafe.classList.remove("tutorial-highlight");
+  btnIdentifyBot.classList.remove("tutorial-highlight");
+}
+
+function updateTutorial(messageOverride) {
+  if (!tutorialActive || currentLevel !== 1) {
+    tutorialBanner.classList.add("hidden");
+    clearTutorialHighlights();
+    return;
   }
 
-  processes = pool.slice(0, 6).map((item, index) => {
+  tutorialBanner.classList.remove("hidden");
+  clearTutorialHighlights();
+
+  if (tutorialDidSafe && tutorialDidBot) {
+    tutorialStepTag.textContent = "DONE";
+    tutorialText.textContent =
+      "TUTORIAL COMPLETE! You identified a safe process and a malicious bot. Finish the remaining cards to practice!";
+    return;
+  }
+
+  if (!tutorialDidInspect) {
+    tutorialStepTag.textContent = "STEP 1/5";
+    tutorialText.textContent =
+      messageOverride || "Click any process card on the left or right to inspect it.";
+    return;
+  }
+
+  if (!tutorialDidScan) {
+    tutorialStepTag.textContent = "STEP 2/5";
+    tutorialText.textContent =
+      messageOverride || "Great! Click SCAN PROCESS below to check for suspicious activity.";
+    btnScan.classList.add("tutorial-highlight");
+    return;
+  }
+
+  if (selectedProcess && selectedProcess.category === "normal" && !tutorialDidSafe) {
+    tutorialStepTag.textContent = "STEP 4/5";
+    tutorialText.textContent =
+      messageOverride || "Low usage & trusted name detected. Click MARK SAFE!";
+    btnMarkSafe.classList.add("tutorial-highlight");
+    return;
+  }
+
+  if (selectedProcess && selectedProcess.category === "malicious" && !tutorialDidBot) {
+    tutorialStepTag.textContent = "STEP 5/5";
+    tutorialText.textContent =
+      messageOverride || "Suspicious indicators flagged! Click IDENTIFY BOT!";
+    btnIdentifyBot.classList.add("tutorial-highlight");
+    return;
+  }
+
+  tutorialStepTag.textContent = "STEP 3/5";
+  tutorialText.textContent =
+    messageOverride ||
+    (!tutorialDidBot
+      ? "Look for amber ▲ flags and click another card to identify a malicious bot."
+      : "Now inspect a low-usage trusted process and mark it safe.");
+}
+
+const hudSubtitle = document.querySelector(".game-subtitle");
+
+function generateProcesses() {
+  let selectedPool;
+  if (currentLevel === 1) {
+    // Level 1 Training Mode: clear 3 normal + 3 malicious mix for easy onboarding
+    selectedPool = [
+      NORMAL_PROCESS_SAMPLES[0],
+      NORMAL_PROCESS_SAMPLES[1],
+      NORMAL_PROCESS_SAMPLES[2],
+      MALICIOUS_PROCESS_SAMPLES[0],
+      MALICIOUS_PROCESS_SAMPLES[1],
+      MALICIOUS_PROCESS_SAMPLES[2],
+    ];
+    hudSubtitle.textContent = "LEVEL 1 // TRAINING MODE — NO TIME PRESSURE";
+    tutorialActive = true;
+    tutorialDidInspect = false;
+    tutorialDidScan = false;
+    tutorialDidSafe = false;
+    tutorialDidBot = false;
+  } else {
+    selectedPool = [...NORMAL_PROCESS_SAMPLES, ...MALICIOUS_PROCESS_SAMPLES].slice(0, 6);
+    hudSubtitle.textContent = "LEVEL 2 // ACTIVE THREAT HUNT";
+    tutorialActive = false;
+  }
+
+  // Shuffle so normal and malicious cards are mixed unpredictably
+  for (let i = selectedPool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [selectedPool[i], selectedPool[j]] = [selectedPool[j], selectedPool[i]];
+  }
+
+  processes = selectedPool.map((item, index) => {
     const proc = {
       ...item,
       x: 0,
@@ -344,6 +440,7 @@ function generateProcesses() {
   missionSeconds = 0;
   lastTimerSecond = -1;
   updateScoreUI();
+  updateTutorial();
   inspectorPanel.classList.add("hidden");
   layoutProcessCards();
 }
@@ -413,6 +510,10 @@ function openInspector(proc) {
   }
 
   inspectorPanel.classList.remove("hidden");
+  if (tutorialActive && !tutorialDidInspect) {
+    tutorialDidInspect = true;
+  }
+  updateTutorial();
 }
 
 function startScan() {
@@ -440,6 +541,9 @@ function startScan() {
     } else {
       target.scanning = false;
       target.scanned = true;
+      if (tutorialActive && !tutorialDidScan) {
+        tutorialDidScan = true;
+      }
       if (selectedProcess === target) {
         openInspector(target);
       }
@@ -480,6 +584,10 @@ function classifySelected(choice) {
   }
 
   updateScoreUI();
+  if (tutorialActive && selectedProcess.isCorrect) {
+    if (selectedProcess.category === "normal") tutorialDidSafe = true;
+    if (selectedProcess.category === "malicious") tutorialDidBot = true;
+  }
   openInspector(selectedProcess);
 }
 
@@ -1129,7 +1237,7 @@ function animate(now) {
   lastTime = now;
   time += dt;
 
-  if (gameStarted && processes.length > 0 && totalChecked < processes.length) {
+  if (gameStarted && currentLevel !== 1 && processes.length > 0 && totalChecked < processes.length) {
     missionSeconds += dt;
     const wholeSec = Math.floor(missionSeconds);
     if (wholeSec !== lastTimerSecond) {
